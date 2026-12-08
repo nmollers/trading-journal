@@ -1,5 +1,7 @@
-// The "glue": reads data from storage, calculates with stats, puts it on the page and starts animations.
-import { loadTrades, addTrade, updateTrade, deleteTrade, exportTrades, importTrades, loadDemoTrades } from './storage.js';
+// The "glue": handles login, reads data from storage, calculates with stats, puts it on the page and starts animations.
+import { loadTrades, addTrade, updateTrade, deleteTrade, exportTrades, importTrades } from './storage.js';
+import { isConfigured } from './supabase.js';
+import { getUser, signIn, signOut, onAuthChange } from './auth.js';
 import { calcR, calcPlannedR, calcPnl, calcStats, equitySeries, outcome, sortByDate, getStatus, isClosed } from './stats.js';
 import { CURRENCY, LOCALE, STATUSES } from './config.js';
 import { introAnimation, scrollReveals, countUp, drawLine, staggerRows, pulse, removeRow } from './animations.js';
@@ -240,10 +242,89 @@ function updatePreview(form) {
   $('#preview-pnl').textContent = money(pnl);
 }
 
+
+// ---------- Toast (short message at the bottom) ----------
+let toastTimer;
+function toast(message, type = 'error') {
+  const box = $('#toast');
+  const text = $('#toast-text');
+  text.textContent = message;
+  text.classList.toggle('border-loss', type === 'error');
+  text.classList.toggle('text-loss', type === 'error');
+  text.classList.toggle('border-win', type === 'success');
+  box.style.transition = 'opacity 0.3s';
+  box.style.opacity = '1';
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => (box.style.opacity = '0'), 4000);
+}
+
+// ---------- Screens: loading, login, config error, app ----------
+function showScreen(name) {
+  ['auth-loading', 'login', 'config-error', 'app'].forEach((id) => {
+    const el = document.getElementById(id);
+    const visible = id === name;
+    el.classList.toggle('hidden', !visible);
+    if (id !== 'app') el.classList.toggle('flex', visible);
+  });
+}
+
+// ---------- State ----------
+let trades = [];
+let appBound = false;
+
 // ---------- Start ----------
-export function initApp() {
-  let trades = loadTrades();
+export async function initApp() {
+  if (!isConfigured) return showScreen('config-error');
+
+  bindLogin();
+  const user = await getUser().catch(() => null);
+  if (user) await startApp(user);
+  else showScreen('login');
+
+  // Logged out (also in another tab): start fresh
+  onAuthChange((event) => {
+    if (event === 'SIGNED_OUT') location.reload();
+  });
+}
+
+function bindLogin() {
+  const form = $('#login-form');
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const button = form.querySelector('button[type="submit"]');
+    const error = $('#login-error');
+    const data = new FormData(form);
+    button.disabled = true;
+    error.classList.add('hidden');
+    try {
+      const user = await signIn(data.get('email'), data.get('password'));
+      await startApp(user);
+    } catch (err) {
+      error.textContent = err.message;
+      error.classList.remove('hidden');
+      pulse(form);
+    } finally {
+      button.disabled = false;
+    }
+  });
+}
+
+async function startApp(user) {
+  $('#user-email').textContent = user.email ?? '';
+  showScreen('app');
+
+  try {
+    trades = await loadTrades();
+  } catch (err) {
+    trades = [];
+    toast(`Could not load your trades: ${err.message}`);
+  }
   render(trades, { animate: false });
+
+  if (!appBound) {
+    bindApp();
+    appBound = true;
+  }
   introAnimation();
   scrollReveals();
 
@@ -255,7 +336,10 @@ export function initApp() {
     }
   }, { threshold: 0.2 });
   io.observe($('#dashboard'));
+}
 
+// All event listeners of the journal itself (bound once)
+function bindApp() {
   const form = $('#trade-form');
   updateStatusUi(form);
   form.addEventListener('change', (e) => {
@@ -265,19 +349,29 @@ export function initApp() {
     showError(null);
     updatePreview(form);
   });
-  form.addEventListener('submit', (e) => {
+  form.addEventListener('submit', async (e) => {
     e.preventDefault();
     const trade = readForm(form);
     const error = validate(trade);
     if (error) return showError(error);
 
-    trades = addTrade(trade);
-    render(trades);
-    pulse(form);
-    // Clear prices, keep the rest (date, instrument, setup) for the next trade
-    ['entry', 'stop', 'target', 'exit', 'notes'].forEach((n) => (form.elements[n].value = ''));
-    form.querySelectorAll('input[name="mistakes"]').forEach((c) => (c.checked = false));
-    updatePreview(form);
+    const button = form.querySelector('button[type="submit"]');
+    button.disabled = true;
+    button.textContent = 'Saving…';
+    try {
+      trades = await addTrade(trade);
+      render(trades);
+      pulse(form);
+      // Clear prices, keep the rest (date, instrument, setup) for the next trade
+      ['entry', 'stop', 'target', 'exit', 'notes'].forEach((n) => (form.elements[n].value = ''));
+      form.querySelectorAll('input[name="mistakes"]').forEach((c) => (c.checked = false));
+      updatePreview(form);
+    } catch (err) {
+      showError(`Could not save: ${err.message}`);
+    } finally {
+      button.disabled = false;
+      button.textContent = 'Save trade';
+    }
   });
 
   // Row actions (event delegation: one listener for every button in the table)
@@ -286,38 +380,58 @@ export function initApp() {
     pulse(document.querySelector(`[data-row="${CSS.escape(id)}"]`));
   };
 
-  $('#trade-rows').addEventListener('click', (e) => {
+  $('#trade-rows').addEventListener('click', async (e) => {
     const button = e.target.closest('[data-action]');
-    if (!button) return;
+    if (!button || button.disabled) return;
     const { action, id } = button.dataset;
 
-    switch (action) {
-      case 'fill':
-        trades = updateTrade(id, { status: 'open' });
-        afterUpdate(id);
-        break;
-      case 'unfill':
-        trades = updateTrade(id, { status: 'unfilled' });
-        afterUpdate(id);
-        break;
-      case 'close': {
-        const input = document.querySelector(`[data-exit-input="${CSS.escape(id)}"]`);
-        const exit = toNumber(input.value);
-        if (exit === null) {
-          input.classList.add('!border-loss');
-          input.focus();
-          return;
+    // Delete needs a second click within 3 seconds, so you don't lose a trade by accident
+    if (action === 'delete' && button.dataset.confirm !== 'yes') {
+      button.dataset.confirm = 'yes';
+      button.textContent = 'Sure?';
+      button.classList.add('!text-loss');
+      setTimeout(() => {
+        if (!button.isConnected) return;
+        button.dataset.confirm = '';
+        button.textContent = 'Delete';
+        button.classList.remove('!text-loss');
+      }, 3000);
+      return;
+    }
+
+    button.disabled = true;
+    try {
+      switch (action) {
+        case 'fill':
+          trades = await updateTrade(id, { status: 'open' });
+          afterUpdate(id);
+          break;
+        case 'unfill':
+          trades = await updateTrade(id, { status: 'unfilled' });
+          afterUpdate(id);
+          break;
+        case 'close': {
+          const input = document.querySelector(`[data-exit-input="${CSS.escape(id)}"]`);
+          const exit = toNumber(input.value);
+          if (exit === null) {
+            input.classList.add('!border-loss');
+            input.focus();
+            button.disabled = false;
+            return;
+          }
+          trades = await updateTrade(id, { status: 'closed', exit });
+          render(trades); // animate: the equity curve and stats change
+          break;
         }
-        trades = updateTrade(id, { status: 'closed', exit });
-        render(trades); // animate: the equity curve and stats change
-        break;
+        case 'delete': {
+          trades = await deleteTrade(id);
+          removeRow(button.closest('tr'), () => render(trades, { animate: false }));
+          break;
+        }
       }
-      case 'delete':
-        removeRow(button.closest('tr'), () => {
-          trades = deleteTrade(id);
-          render(trades, { animate: false });
-        });
-        break;
+    } catch (err) {
+      toast(`Could not update trade: ${err.message}`);
+      button.disabled = false;
     }
   });
 
@@ -337,15 +451,19 @@ export function initApp() {
     const file = e.target.files[0];
     if (!file) return;
     try {
-      trades = await importTrades(file);
+      const result = await importTrades(file);
+      trades = result.trades;
       render(trades);
-    } catch {
-      alert('This file could not be imported.');
+      const skipped = result.skipped ? `, skipped ${result.skipped} invalid` : '';
+      toast(`Imported ${result.imported} trade${result.imported === 1 ? '' : 's'}${skipped}.`, 'success');
+    } catch (err) {
+      toast(`Import failed: ${err.message}`);
     }
     e.target.value = '';
   });
-  $('#btn-demo').addEventListener('click', () => {
-    trades = loadDemoTrades();
-    render(trades);
+
+  $('#btn-logout').addEventListener('click', async () => {
+    await signOut();
+    location.reload();
   });
 }

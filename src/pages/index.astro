@@ -1,24 +1,32 @@
 ---
-// The homepage stacks all components. The logic lives in src/scripts/app.js.
+// The homepage. app.js decides what is visible: loading, login screen or the journal (#app).
 import Layout from '../layouts/Layout.astro';
 import Nav from '../components/Nav.astro';
 import Hero from '../components/Hero.astro';
 import Dashboard from '../components/Dashboard.astro';
 import TradeForm from '../components/TradeForm.astro';
 import TradeTable from '../components/TradeTable.astro';
+import Login from '../components/Login.astro';
+import Toast from '../components/Toast.astro';
 ---
 
 <Layout title="Trading Journal">
-  <Nav />
-  <main>
-    <Hero />
-    <Dashboard />
-    <TradeForm />
-    <TradeTable />
-  </main>
-  <footer class="mx-auto max-w-6xl px-5 py-12 text-xs text-muted">
-    Your trades are stored locally in your browser. Export a backup regularly.
-  </footer>
+  <Login />
+
+  <div id="app" class="hidden">
+    <Nav />
+    <main>
+      <Hero />
+      <Dashboard />
+      <TradeForm />
+      <TradeTable />
+    </main>
+    <footer class="mx-auto max-w-6xl px-5 py-12 text-xs text-muted">
+      Your trades are saved in your Supabase database. Export a backup now and then.
+    </footer>
+  </div>
+
+  <Toast />
 </Layout>
 
 <script>

@@ -1,47 +1,97 @@
-// Storage in localStorage: your trades stay in your own browser.
-// Later you can swap this file for a real database (e.g. Supabase) without touching the rest.
+// Storage in Supabase: your trades live in a Postgres database, so they are available on every device.
+// Every function is async (it talks to the internet) and throws an Error when something goes wrong.
+// The rest of the app only uses these functions, so it does not need to know about Supabase.
+import { supabase } from './supabase.js';
 
-const KEY = 'trading-journal:v1';
+const TABLE = 'trades';
 
-export function loadTrades() {
-  try {
-    const raw = localStorage.getItem(KEY);
-    return raw ? JSON.parse(raw) : [];
-  } catch {
-    return [];
-  }
+// Local copy of the trades, so a change does not need a full reload from the database
+let cache = [];
+
+// ---------- Mapping between JavaScript (camelCase) and the database (snake_case) ----------
+const num = (v) => (v === null || v === undefined || v === '' ? null : Number(v));
+
+export function fromRow(row) {
+  return {
+    id: row.id,
+    date: row.date,
+    status: row.status,
+    instrument: row.instrument,
+    direction: row.direction,
+    session: row.session,
+    setup: row.setup,
+    entry: num(row.entry),
+    stop: num(row.stop),
+    target: num(row.target),
+    exit: num(row.exit),
+    risk: num(row.risk) ?? 0,
+    followedPlan: row.followed_plan,
+    mistakes: row.mistakes ?? [],
+    notes: row.notes ?? '',
+    createdAt: row.created_at,
+  };
 }
 
-export function saveTrades(trades) {
-  try {
-    localStorage.setItem(KEY, JSON.stringify(trades));
-  } catch {
-    // Storage not available (e.g. private window): the app then only works in memory.
+// Only the fields that are present are converted, so this also works for partial updates
+const FIELD_MAP = {
+  id: 'id', date: 'date', status: 'status', instrument: 'instrument', direction: 'direction',
+  session: 'session', setup: 'setup', entry: 'entry', stop: 'stop', target: 'target', exit: 'exit',
+  risk: 'risk', followedPlan: 'followed_plan', mistakes: 'mistakes', notes: 'notes', createdAt: 'created_at',
+};
+
+export function toRow(trade) {
+  const row = {};
+  for (const [jsKey, dbKey] of Object.entries(FIELD_MAP)) {
+    if (trade[jsKey] !== undefined) row[dbKey] = trade[jsKey];
   }
+  return row;
 }
 
-export function addTrade(trade) {
-  const trades = loadTrades();
-  trades.push({ ...trade, id: crypto.randomUUID(), createdAt: new Date().toISOString() });
-  saveTrades(trades);
-  return trades;
+// Turn a Supabase error into a readable message
+function check(error) {
+  if (!error) return;
+  if (error.code === '23514') throw new Error('The database rejected this trade (check entry, stop and exit).');
+  throw new Error(error.message || 'Something went wrong while talking to the database.');
+}
+
+// ---------- CRUD ----------
+export async function loadTrades() {
+  const { data, error } = await supabase
+    .from(TABLE)
+    .select('*')
+    .order('date', { ascending: true })
+    .order('created_at', { ascending: true });
+  check(error);
+  cache = data.map(fromRow);
+  return [...cache];
+}
+
+export async function addTrade(trade) {
+  const { id, createdAt, ...fields } = trade; // the database creates id and created_at itself
+  const { data, error } = await supabase.from(TABLE).insert(toRow(fields)).select().single();
+  check(error);
+  cache.push(fromRow(data));
+  return [...cache];
 }
 
 // Merge changes into one trade, e.g. updateTrade(id, { status: 'closed', exit: 2331.5 })
-export function updateTrade(id, changes) {
-  const trades = loadTrades().map((t) => (t.id === id ? { ...t, ...changes } : t));
-  saveTrades(trades);
-  return trades;
+export async function updateTrade(id, changes) {
+  const { data, error } = await supabase.from(TABLE).update(toRow(changes)).eq('id', id).select().single();
+  check(error);
+  cache = cache.map((t) => (t.id === id ? fromRow(data) : t));
+  return [...cache];
 }
 
-export function deleteTrade(id) {
-  const trades = loadTrades().filter((t) => t.id !== id);
-  saveTrades(trades);
-  return trades;
+export async function deleteTrade(id) {
+  const { error } = await supabase.from(TABLE).delete().eq('id', id);
+  check(error);
+  cache = cache.filter((t) => t.id !== id);
+  return [...cache];
 }
 
+// ---------- Backup ----------
 export function exportTrades() {
-  const blob = new Blob([JSON.stringify(loadTrades(), null, 2)], { type: 'application/json' });
+  const blob = new Blob([JSON.stringify(cache, null, 2)], { type: 'application/json' });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
@@ -50,49 +100,30 @@ export function exportTrades() {
   URL.revokeObjectURL(url);
 }
 
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+// Imports a JSON backup (also the old localStorage export).
+// Trades with the same id are updated instead of duplicated, so importing twice is safe.
 export async function importTrades(file) {
   const data = JSON.parse(await file.text());
-  if (!Array.isArray(data)) throw new Error('Invalid file');
-  saveTrades(data);
-  return data;
-}
+  if (!Array.isArray(data)) throw new Error('This is not a trading journal backup.');
 
-// Sample data to try out the dashboard
-export function loadDemoTrades() {
-  // [instrument, direction, session, setup, entry, stop, target, exit, status, followedPlan, mistakes, daysAgo]
-  const demo = [
-    ['XAUUSD', 'long', 'London', 'FVG + OTE', 2315.2, 2311.0, 2323.6, 2323.6, 'closed', true, [], 12],
-    ['EURUSD', 'short', 'New York', 'Fractal Model', 1.0862, 1.0874, 1.0838, 1.0838, 'closed', true, [], 10],
-    ['XAUUSD', 'short', 'New York', 'FVG + OTE', 2330.5, 2334.0, 2323.5, 2334.0, 'closed', false, ['Entered too early'], 10],
-    ['XAUUSD', 'long', 'New York', 'FVG + OTE', 2328.0, 2325.0, 2334.0, 2325.0, 'closed', false, ['Overtrading', 'No confirmation'], 10],
-    ['GBPUSD', 'long', 'London', 'Fractal Model', 1.2701, 1.2685, 1.2733, 1.2733, 'closed', true, [], 8],
-    ['EURUSD', 'long', 'London', 'FVG + OTE', 1.0820, 1.0810, 1.0840, null, 'unfilled', true, [], 7],
-    ['MNQ', 'long', 'New York', 'ORB', 18250, 18225, 18300, 18300, 'closed', true, [], 7],
-    ['EURUSD', 'long', 'London', 'FVG + OTE', 1.0841, 1.0831, 1.0861, 1.0841, 'closed', true, [], 5],
-    ['XAUUSD', 'short', 'Late NY', 'FVG + OTE', 2340.0, 2344.5, 2331.0, 2331.0, 'closed', true, [], 4],
-    ['GBPUSD', 'short', 'New York', 'Fractal Model', 1.2755, 1.2768, 1.2729, 1.2768, 'closed', false, ['Moved stop'], 2],
-    ['XAUUSD', 'long', 'London', 'FVG + OTE', 2318.0, 2314.0, 2326.0, 2326.0, 'closed', true, [], 1],
-    ['XAUUSD', 'long', 'London', 'FVG + OTE', 2342.0, 2338.5, 2349.0, null, 'open', true, [], 0],
-    ['EURUSD', 'short', 'New York', 'Fractal Model', 1.0895, 1.0905, 1.0875, null, 'pending', true, [], 0],
-  ];
-  const today = new Date();
-  const notes = {
-    closed: 'Executed according to plan.',
-    open: 'Filled at the OTE level, stop below the swing low.',
-    pending: 'Limit order at the FVG, waiting for price to come back.',
-    unfilled: 'Price never returned to the entry level.',
-  };
-  const trades = demo.map(([instrument, direction, session, setup, entry, stop, target, exit, status, followedPlan, mistakes, daysAgo]) => {
-    const d = new Date(today);
-    d.setDate(d.getDate() - daysAgo);
-    return {
-      id: crypto.randomUUID(),
-      date: d.toISOString().slice(0, 10),
-      instrument, direction, session, setup, entry, stop, target, exit, status, followedPlan, mistakes,
-      risk: 50,
-      notes: followedPlan ? notes[status] : 'Not according to plan. See mistakes.',
-    };
-  });
-  saveTrades(trades);
-  return trades;
+  const rows = data
+    .map((t) => ({
+      ...t,
+      status: t.status ?? 'closed', // trades from before statuses existed
+      id: UUID.test(t.id ?? '') ? t.id : crypto.randomUUID(),
+      createdAt: undefined,
+    }))
+    // Skip trades the database would reject anyway
+    .filter((t) => t.date && t.entry !== t.stop && !(t.status === 'closed' && (t.exit === null || t.exit === undefined)))
+    .map(toRow);
+
+  const skipped = data.length - rows.length;
+  if (rows.length) {
+    const { error } = await supabase.from(TABLE).upsert(rows, { onConflict: 'id' });
+    check(error);
+  }
+  const trades = await loadTrades();
+  return { trades, imported: rows.length, skipped };
 }
