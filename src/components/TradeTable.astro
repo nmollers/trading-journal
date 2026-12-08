@@ -1,59 +1,66 @@
 ---
-// Tabel met alle trades + filters en import/export. De rijen worden door app.js gevuld.
-import { INSTRUMENTS, SETUPS } from '../scripts/config.js';
+// Table with all trades + filters and import/export. Rows are rendered by app.js.
+import { INSTRUMENTS, SETUPS, STATUSES } from '../scripts/config.js';
+const th = 'px-4 py-3 text-[0.72rem] uppercase tracking-[0.08em] font-normal';
 ---
 
 <section id="trades" class="mx-auto max-w-6xl px-5 py-16">
   <div class="reveal mb-6 flex flex-wrap items-end justify-between gap-4">
     <h2 class="text-3xl font-semibold tracking-tight">Trades</h2>
     <div class="flex flex-wrap gap-2 text-sm">
-      <button id="btn-export" class="rounded-lg border border-line px-3 py-2 transition hover:border-muted">Exporteren</button>
+      <button id="btn-export" class="rounded-lg border border-line px-3 py-2 transition hover:border-muted">Export</button>
       <label class="cursor-pointer rounded-lg border border-line px-3 py-2 transition hover:border-muted">
-        Importeren
+        Import
         <input id="input-import" type="file" accept="application/json" class="hidden" />
       </label>
     </div>
   </div>
 
-  <div class="reveal mb-4 grid gap-3 sm:grid-cols-3">
+  <div class="reveal mb-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+    <select id="filter-status" class="field">
+      <option value="">All statuses</option>
+      {Object.entries(STATUSES).map(([key, s]) => <option value={key}>{s.label}</option>)}
+    </select>
     <select id="filter-instrument" class="field">
-      <option value="">Alle instrumenten</option>
+      <option value="">All instruments</option>
       {INSTRUMENTS.map((i) => <option>{i}</option>)}
     </select>
     <select id="filter-setup" class="field">
-      <option value="">Alle setups</option>
+      <option value="">All setups</option>
       {SETUPS.map((s) => <option>{s}</option>)}
     </select>
     <select id="filter-outcome" class="field">
-      <option value="">Alle resultaten</option>
-      <option value="win">Winst</option>
-      <option value="loss">Verlies</option>
+      <option value="">All results</option>
+      <option value="win">Win</option>
+      <option value="loss">Loss</option>
       <option value="be">Break-even</option>
     </select>
   </div>
 
   <div class="reveal overflow-x-auto rounded-xl border border-line bg-panel" data-lenis-prevent>
-    <table class="w-full min-w-[760px] text-left text-sm">
+    <table class="w-full min-w-[980px] text-left text-sm">
       <thead class="border-b border-line text-muted">
         <tr>
-          <th class="px-4 py-3 text-[0.72rem] uppercase tracking-[0.08em] font-normal">Datum</th>
-          <th class="px-4 py-3 text-[0.72rem] uppercase tracking-[0.08em] font-normal">Instrument</th>
-          <th class="px-4 py-3 text-[0.72rem] uppercase tracking-[0.08em] font-normal">Richting</th>
-          <th class="px-4 py-3 text-[0.72rem] uppercase tracking-[0.08em] font-normal">Setup</th>
-          <th class="px-4 py-3 text-[0.72rem] uppercase tracking-[0.08em] font-normal">Sessie</th>
-          <th class="px-4 py-3 text-[0.72rem] uppercase tracking-[0.08em] text-right font-normal">R</th>
-          <th class="px-4 py-3 text-[0.72rem] uppercase tracking-[0.08em] text-right font-normal">Resultaat</th>
-          <th class="px-4 py-3 text-[0.72rem] uppercase tracking-[0.08em] font-normal">Plan</th>
-          <th class="px-4 py-3"></th>
+          <th class={th}>Date</th>
+          <th class={th}>Status</th>
+          <th class={th}>Instrument</th>
+          <th class={th}>Side</th>
+          <th class={th}>Setup</th>
+          <th class={`${th} text-right`}>R</th>
+          <th class={`${th} text-right`}>P&L</th>
+          <th class={th}>Plan</th>
+          <th class={`${th} text-right`}>Actions</th>
         </tr>
       </thead>
       <tbody id="trade-rows"></tbody>
     </table>
 
+    <p id="no-results" class="hidden px-6 py-10 text-center text-sm text-muted">No trades match these filters.</p>
+
     <div id="empty-state" class="hidden px-6 py-16 text-center">
-      <p class="text-muted">Nog geen trades gelogd.</p>
+      <p class="text-muted">No trades logged yet.</p>
       <button id="btn-demo" class="mt-4 rounded-lg border border-line px-4 py-2 text-sm transition hover:border-accent hover:text-accent">
-        Laad voorbeelddata
+        Load sample data
       </button>
     </div>
   </div>

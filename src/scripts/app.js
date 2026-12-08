@@ -1,14 +1,17 @@
-// De "lijm": leest data uit storage, rekent met stats, zet het op de pagina en start animaties.
-import { loadTrades, addTrade, deleteTrade, exportTrades, importTrades, loadDemoTrades } from './storage.js';
-import { calcR, calcPnl, calcStats, equitySeries, outcome, sortByDate } from './stats.js';
-import { CURRENCY } from './config.js';
+// The "glue": reads data from storage, calculates with stats, puts it on the page and starts animations.
+import { loadTrades, addTrade, updateTrade, deleteTrade, exportTrades, importTrades, loadDemoTrades } from './storage.js';
+import { calcR, calcPlannedR, calcPnl, calcStats, equitySeries, outcome, sortByDate, getStatus, isClosed } from './stats.js';
+import { CURRENCY, LOCALE, STATUSES } from './config.js';
 import { introAnimation, scrollReveals, countUp, drawLine, staggerRows, pulse, removeRow } from './animations.js';
 
-// ---------- Opmaak-helpers ----------
-const money = (v) => new Intl.NumberFormat('nl-NL', { style: 'currency', currency: CURRENCY }).format(v);
+// ---------- Formatting helpers ----------
+const money = (v) => new Intl.NumberFormat(LOCALE, { style: 'currency', currency: CURRENCY }).format(v);
 const signed = (v, digits = 2) => `${v > 0 ? '+' : ''}${v.toFixed(digits)}`;
 const colorFor = (v) => (v > 0 ? 'text-win' : v < 0 ? 'text-loss' : 'text-muted');
 const escape = (s = '') => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+
+// An empty input must become null, not 0 (Number('') === 0 would create a fake exit at price 0)
+const toNumber = (v) => (v === null || String(v).trim() === '' ? null : Number(v));
 
 const $ = (sel) => document.querySelector(sel);
 
@@ -24,14 +27,19 @@ function renderStats(trades, animate) {
     profitFactor: (v) => (Number.isFinite(v) ? v.toFixed(2) : '∞'),
     planRate: (v) => `${v.toFixed(0)}%`,
     overtradeDays: (v) => Math.round(v),
+    fillRate: (v) => `${v.toFixed(0)}%`,
+    active: (v) => Math.round(v),
   };
 
   document.querySelectorAll('[data-stat]').forEach((el) => {
     const key = el.dataset.stat;
     const value = s[key];
     if (animate) countUp(el, value, formats[key]);
-    else el.textContent = formats[key](value);
-    // Kleur alleen voor waarden die winst/verlies betekenen
+    else {
+      el._countTween?.kill(); // a running count-up would overwrite this value
+      el.textContent = formats[key](value);
+    }
+    // Only colour values that mean profit or loss
     if (['totalR', 'pnl', 'avgR'].includes(key)) {
       el.classList.remove('text-win', 'text-loss', 'text-muted');
       el.classList.add(colorFor(value));
@@ -39,7 +47,9 @@ function renderStats(trades, animate) {
   });
 
   $('[data-insight="bestSetup"]').textContent = s.bestSetup ? `${s.bestSetup.name} (${signed(s.bestSetup.r, 1)}R)` : '–';
-  $('[data-insight="topMistake"]').textContent = s.topMistake ? `${s.topMistake.name} (${s.topMistake.count}×)` : 'Geen fouten gelogd';
+  $('[data-insight="topMistake"]').textContent = s.topMistake ? `${s.topMistake.name} (${s.topMistake.count}×)` : 'No mistakes logged';
+  $('#fill-hint').textContent = `${s.unfilled} unfilled order${s.unfilled === 1 ? '' : 's'}`;
+  $('#active-hint').textContent = `${s.pending} pending · ${s.open} open`;
   $('#plan-bar').style.width = `${s.planRate}%`;
   $('#overtrade-card').classList.toggle('border-loss', s.overtradeDays > 0);
 }
@@ -52,7 +62,7 @@ function renderEquity(trades, animate) {
   $('#equity-empty').classList.toggle('hidden', !empty);
   if (empty) return;
 
-  // Waarden schalen naar het SVG-vlak (600 × 220, met wat ruimte boven en onder)
+  // Scale values to the SVG area (600 × 220, with some padding top and bottom)
   const W = 600, H = 220, pad = 16;
   const min = Math.min(0, ...series), max = Math.max(0, ...series);
   const range = max - min || 1;
@@ -73,83 +83,160 @@ function renderEquity(trades, animate) {
   if (animate) drawLine(path);
 }
 
-// ---------- Tabel ----------
+// ---------- Table ----------
 function getFilters() {
   return {
+    status: $('#filter-status').value,
     instrument: $('#filter-instrument').value,
     setup: $('#filter-setup').value,
     outcome: $('#filter-outcome').value,
   };
 }
 
+const btn = 'rounded-md border border-line px-2.5 py-1 text-xs transition';
+
+// Which buttons a row gets depends on its status
+function actionsHtml(t) {
+  const id = escape(t.id);
+  const del = `<button class="${btn} border-transparent text-muted hover:text-loss" data-action="delete" data-id="${id}">Delete</button>`;
+  switch (getStatus(t)) {
+    case 'pending':
+      return `
+        <button class="${btn} hover:border-sky-400 hover:text-sky-400" data-action="fill" data-id="${id}">Filled</button>
+        <button class="${btn} hover:border-muted" data-action="unfill" data-id="${id}">Not filled</button>
+        ${del}`;
+    case 'open':
+      return `
+        <input class="field num !w-24 !py-1 !text-xs" type="number" step="any" placeholder="Exit" data-exit-input="${id}" aria-label="Exit price" />
+        <button class="${btn} hover:border-accent hover:text-accent" data-action="close" data-id="${id}">Close</button>
+        ${del}`;
+    default:
+      return del;
+  }
+}
+
 function rowHtml(t) {
-  const r = calcR(t);
-  const pnl = calcPnl(t);
+  const status = getStatus(t);
+  const closed = status === 'closed';
   const dirClass = t.direction === 'long' ? 'text-win' : 'text-loss';
   const mistakes = (t.mistakes || []).map((m) => `<span class="rounded-full border border-loss/40 px-2 py-0.5 text-[10px] text-loss">${escape(m)}</span>`).join(' ');
+
+  // Closed: actual R and P&L. Otherwise: planned R (if there is a take profit) in grey.
+  let rCell, pnlCell;
+  if (closed) {
+    const r = calcR(t), pnl = calcPnl(t);
+    rCell = `<span class="font-semibold ${colorFor(r)}">${signed(r)}R</span>`;
+    pnlCell = `<span class="${colorFor(pnl)}">${money(pnl)}</span>`;
+  } else {
+    const planned = calcPlannedR(t);
+    rCell = planned === null ? '<span class="text-muted">–</span>' : `<span class="text-muted" title="Planned R (take profit)">${signed(planned)}R <span class="text-[10px]">plan</span></span>`;
+    pnlCell = '<span class="text-muted">–</span>';
+  }
+
   return `
-    <tr class="border-b border-line/60 last:border-0 hover:bg-ink/40" data-id="${escape(t.id)}">
-      <td class="num px-4 py-3 text-muted">${escape(t.date)}</td>
+    <tr class="border-b border-line/60 last:border-0 hover:bg-ink/40 ${status === 'unfilled' ? 'opacity-60' : ''}" data-row="${escape(t.id)}">
+      <td class="num whitespace-nowrap px-4 py-3 text-muted">${escape(t.date)}</td>
+      <td class="px-4 py-3"><span class="rounded-full border px-2 py-0.5 text-[11px] ${STATUSES[status].badge}">${STATUSES[status].label}</span></td>
       <td class="px-4 py-3 font-semibold">${escape(t.instrument)}</td>
       <td class="px-4 py-3 ${dirClass}">${t.direction === 'long' ? 'Long' : 'Short'}</td>
-      <td class="px-4 py-3">${escape(t.setup)}${mistakes ? `<div class="mt-1 flex flex-wrap gap-1">${mistakes}</div>` : ''}</td>
-      <td class="px-4 py-3 text-muted">${escape(t.session)}</td>
-      <td class="num px-4 py-3 text-right font-semibold ${colorFor(r)}">${signed(r)}R</td>
-      <td class="num px-4 py-3 text-right ${colorFor(pnl)}">${money(pnl)}</td>
-      <td class="px-4 py-3">${t.followedPlan ? '<span class="text-win">✓</span>' : '<span class="text-loss">✕</span>'}</td>
-      <td class="px-4 py-3 text-right">
-        <button class="text-xs text-muted transition hover:text-loss" data-delete="${escape(t.id)}" aria-label="Verwijder trade">Verwijder</button>
-      </td>
+      <td class="px-4 py-3">${escape(t.setup)} <span class="text-xs text-muted">· ${escape(t.session)}</span>${mistakes ? `<div class="mt-1 flex flex-wrap gap-1">${mistakes}</div>` : ''}</td>
+      <td class="num whitespace-nowrap px-4 py-3 text-right">${rCell}</td>
+      <td class="num whitespace-nowrap px-4 py-3 text-right">${pnlCell}</td>
+      <td class="px-4 py-3">${closed ? (t.followedPlan ? '<span class="text-win">✓</span>' : '<span class="text-loss">✕</span>') : '<span class="text-muted">·</span>'}</td>
+      <td class="px-4 py-3"><div class="flex items-center justify-end gap-2">${actionsHtml(t)}</div></td>
     </tr>`;
 }
+
+// Active trades (pending/open) on top, then newest first
+const statusOrder = { open: 0, pending: 1, closed: 2, unfilled: 2 };
 
 function renderTable(trades, animate) {
   const f = getFilters();
   const visible = sortByDate(trades)
-    .reverse() // nieuwste bovenaan
-    .filter((t) => (!f.instrument || t.instrument === f.instrument)
+    .reverse()
+    .sort((a, b) => statusOrder[getStatus(a)] - statusOrder[getStatus(b)])
+    .filter((t) => (!f.status || getStatus(t) === f.status)
+      && (!f.instrument || t.instrument === f.instrument)
       && (!f.setup || t.setup === f.setup)
-      && (!f.outcome || outcome(calcR(t)) === f.outcome));
+      && (!f.outcome || (isClosed(t) && outcome(calcR(t)) === f.outcome)));
 
   const tbody = $('#trade-rows');
   tbody.innerHTML = visible.map(rowHtml).join('');
   $('#empty-state').classList.toggle('hidden', trades.length > 0);
+  $('#no-results').classList.toggle('hidden', trades.length === 0 || visible.length > 0);
   if (animate) staggerRows([...tbody.children]);
 }
 
-// ---------- Alles opnieuw tekenen ----------
+// ---------- Redraw everything ----------
 function render(trades, { animate = true } = {}) {
   renderStats(trades, animate);
   renderEquity(trades, animate);
   renderTable(trades, animate);
 }
 
-// ---------- Formulier ----------
+// ---------- Form ----------
 function readForm(form) {
   const data = new FormData(form);
+  const status = data.get('status');
   return {
+    status,
     date: data.get('date'),
     instrument: data.get('instrument'),
     direction: data.get('direction'),
     session: data.get('session'),
     setup: data.get('setup'),
-    risk: Number(data.get('risk')),
-    entry: Number(data.get('entry')),
-    stop: Number(data.get('stop')),
-    exit: Number(data.get('exit')),
+    risk: toNumber(data.get('risk')) ?? 0,
+    entry: toNumber(data.get('entry')),
+    stop: toNumber(data.get('stop')),
+    target: toNumber(data.get('target')),
+    exit: status === 'closed' ? toNumber(data.get('exit')) : null,
     followedPlan: data.get('followedPlan') === 'on',
     mistakes: data.getAll('mistakes'),
     notes: data.get('notes'),
   };
 }
 
+// Returns an error message, or null when the trade is valid
+function validate(t) {
+  if (!t.date) return 'Pick a date.';
+  if (t.entry === null || t.stop === null) return 'Entry and stop loss are required.';
+  if (t.entry === t.stop) return 'Entry and stop loss cannot be the same price.';
+  if (t.status === 'closed' && t.exit === null) return 'A closed trade needs an exit price. Not out yet? Save it as Open.';
+  if (t.target !== null) {
+    const wrongSide = t.direction === 'long' ? t.target <= t.entry : t.target >= t.entry;
+    if (wrongSide) return `Take profit is on the wrong side of the entry for a ${t.direction}.`;
+  }
+  return null;
+}
+
+function showError(message) {
+  const el = $('#form-error');
+  el.textContent = message ?? '';
+  el.classList.toggle('hidden', !message);
+  if (message) pulse(el);
+}
+
+// Exit field and preview depend on the chosen status
+function updateStatusUi(form) {
+  const status = new FormData(form).get('status');
+  const closed = status === 'closed';
+  $('#status-hint').textContent = STATUSES[status].hint;
+  const exit = form.elements.exit;
+  exit.disabled = !closed;
+  if (!closed) exit.value = '';
+  $('#exit-field').classList.toggle('opacity-40', !closed);
+  $('#exit-optional').textContent = closed ? '(required)' : '(set when you close the trade)';
+}
+
 function updatePreview(form) {
   const t = readForm(form);
-  const r = calcR(t);
-  const pnl = calcPnl(t);
+  const closed = t.status === 'closed';
+  const r = closed ? calcR(t) : calcPlannedR(t) ?? 0;
+  const pnl = r * t.risk;
   const rEl = $('#preview-r');
+  $('#preview-label').textContent = closed ? 'Result' : 'Planned (take profit)';
   rEl.textContent = `${signed(r)}R`;
-  rEl.className = `num text-3xl font-semibold ${colorFor(r)}`;
+  rEl.className = `num text-3xl font-semibold ${closed ? colorFor(r) : 'text-muted'}`;
   $('#preview-pnl').textContent = money(pnl);
 }
 
@@ -160,40 +247,88 @@ export function initApp() {
   introAnimation();
   scrollReveals();
 
-  // De dashboard-animaties starten pas als je ernaartoe scrollt
-  const dashboard = $('#dashboard');
+  // Dashboard animations only start once you scroll to it
   const io = new IntersectionObserver((entries) => {
     if (entries[0].isIntersecting) {
       render(trades);
       io.disconnect();
     }
   }, { threshold: 0.2 });
-  io.observe(dashboard);
+  io.observe($('#dashboard'));
 
   const form = $('#trade-form');
-  form.addEventListener('input', () => updatePreview(form));
+  updateStatusUi(form);
+  form.addEventListener('change', (e) => {
+    if (e.target.name === 'status') updateStatusUi(form);
+  });
+  form.addEventListener('input', () => {
+    showError(null);
+    updatePreview(form);
+  });
   form.addEventListener('submit', (e) => {
     e.preventDefault();
-    trades = addTrade(readForm(form));
+    const trade = readForm(form);
+    const error = validate(trade);
+    if (error) return showError(error);
+
+    trades = addTrade(trade);
     render(trades);
     pulse(form);
-    // Prijzen leegmaken, rest (datum, instrument, setup) laten staan voor de volgende trade
-    ['entry', 'stop', 'exit', 'notes'].forEach((n) => (form.elements[n].value = ''));
+    // Clear prices, keep the rest (date, instrument, setup) for the next trade
+    ['entry', 'stop', 'target', 'exit', 'notes'].forEach((n) => (form.elements[n].value = ''));
     form.querySelectorAll('input[name="mistakes"]').forEach((c) => (c.checked = false));
     updatePreview(form);
   });
 
-  // Verwijderen (event delegation: één listener voor alle knoppen)
+  // Row actions (event delegation: one listener for every button in the table)
+  const afterUpdate = (id) => {
+    render(trades, { animate: false });
+    pulse(document.querySelector(`[data-row="${CSS.escape(id)}"]`));
+  };
+
   $('#trade-rows').addEventListener('click', (e) => {
-    const id = e.target.closest('[data-delete]')?.dataset.delete;
-    if (!id) return;
-    removeRow(e.target.closest('tr'), () => {
-      trades = deleteTrade(id);
-      render(trades, { animate: false });
-    });
+    const button = e.target.closest('[data-action]');
+    if (!button) return;
+    const { action, id } = button.dataset;
+
+    switch (action) {
+      case 'fill':
+        trades = updateTrade(id, { status: 'open' });
+        afterUpdate(id);
+        break;
+      case 'unfill':
+        trades = updateTrade(id, { status: 'unfilled' });
+        afterUpdate(id);
+        break;
+      case 'close': {
+        const input = document.querySelector(`[data-exit-input="${CSS.escape(id)}"]`);
+        const exit = toNumber(input.value);
+        if (exit === null) {
+          input.classList.add('!border-loss');
+          input.focus();
+          return;
+        }
+        trades = updateTrade(id, { status: 'closed', exit });
+        render(trades); // animate: the equity curve and stats change
+        break;
+      }
+      case 'delete':
+        removeRow(button.closest('tr'), () => {
+          trades = deleteTrade(id);
+          render(trades, { animate: false });
+        });
+        break;
+    }
   });
 
-  ['#filter-instrument', '#filter-setup', '#filter-outcome'].forEach((sel) =>
+  // Enter in an exit field = click "Close"
+  $('#trade-rows').addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && e.target.matches('[data-exit-input]')) {
+      document.querySelector(`[data-action="close"][data-id="${CSS.escape(e.target.dataset.exitInput)}"]`)?.click();
+    }
+  });
+
+  ['#filter-status', '#filter-instrument', '#filter-setup', '#filter-outcome'].forEach((sel) =>
     $(sel).addEventListener('change', () => renderTable(trades, true)),
   );
 
@@ -205,7 +340,7 @@ export function initApp() {
       trades = await importTrades(file);
       render(trades);
     } catch {
-      alert('Dit bestand kon niet worden geïmporteerd.');
+      alert('This file could not be imported.');
     }
     e.target.value = '';
   });

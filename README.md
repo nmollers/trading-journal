@@ -1,74 +1,95 @@
 # Trading Journal
 
-Een persoonlijk trading journal, gebouwd met **Astro**, **Tailwind CSS v4**, **GSAP** en **Lenis**.
-Je trades worden opgeslagen in de `localStorage` van je browser, dus je hebt geen server of database nodig.
+A personal trading journal built with **Astro**, **Tailwind CSS v4**, **GSAP** and **Lenis**.
+Trades are stored in your browser's `localStorage`, so no server or database is needed.
 
-## Starten
+## Getting started
 
 ```bash
 npm install
-npm run dev      # ontwikkelserver op http://localhost:4321
-npm run build    # productieversie in de map dist/
-npm run preview  # de build lokaal bekijken
+npm run dev      # dev server at http://localhost:4321
+npm run build    # production build in dist/
+npm run preview  # preview the build locally
 ```
 
-Klik onderaan de pagina op **Laad voorbeelddata** om het dashboard meteen gevuld te zien.
+Click **Load sample data** at the bottom of the page to see a filled dashboard right away.
 
-## Projectstructuur
+## Trade lifecycle
+
+You can log a trade the moment you place the order, so missed fills are tracked too.
+
+| Status | Meaning | Counts towards results? |
+|---|---|---|
+| **Pending** | Order placed, waiting for a fill | No |
+| **Open** | Filled, trade is running | No |
+| **Closed** | Exited, result is final | Yes (R, win rate, equity curve) |
+| **Unfilled** | Never filled or cancelled | No, but it lowers your fill rate |
+
+Flow: `pending → open → closed` or `pending → unfilled`. You can also start a trade directly as Open or Closed.
+In the table, pending trades get **Filled** / **Not filled** buttons and open trades get an exit price field with a **Close** button.
+
+- **Planned R** is calculated from the take profit and is shown for pending and open trades.
+- **Fill rate** = filled orders / (filled + unfilled orders). Pending orders are left out until they get an answer.
+- Trades saved before statuses existed have no `status` field and are treated as closed.
+
+## Project structure
 
 ```
 src/
-├── layouts/Layout.astro      Basis-HTML, globale CSS, start smooth scroll
-├── pages/index.astro         De pagina: zet alle componenten onder elkaar en start app.js
+├── layouts/Layout.astro      Base HTML, global CSS, starts smooth scroll
+├── pages/index.astro         The page: stacks the components and starts app.js
 ├── components/
-│   ├── Nav.astro             Navigatiebalk
-│   ├── Hero.astro            Titel met de intro-animatie
-│   ├── Dashboard.astro       Statistieken, equity curve, inzichten
-│   ├── StatCard.astro        Eén statistiek-kaart (herbruikbaar)
-│   ├── TradeForm.astro       Formulier voor een nieuwe trade
-│   └── TradeTable.astro      Tabel, filters, import/export
+│   ├── Nav.astro             Navigation bar
+│   ├── Hero.astro            Title with the intro animation
+│   ├── Dashboard.astro       Stats, equity curve, insights
+│   ├── StatCard.astro        A single stat card (reusable)
+│   ├── TradeForm.astro       Form for a new trade
+│   └── TradeTable.astro      Table, filters, import/export
 ├── scripts/
-│   ├── config.js             Keuzelijsten (instrumenten, setups, fouten) en regels
-│   ├── storage.js            Opslaan, laden, verwijderen, import/export
-│   ├── stats.js              Rekenwerk: R, P&L, win rate, profit factor, ...
-│   ├── animations.js         Alle GSAP- en Lenis-animaties
-│   └── app.js                Koppelt alles: data → berekening → pagina → animatie
-└── styles/global.css         Tailwind, kleuren (design tokens) en fonts
+│   ├── config.js             Option lists (instruments, setups, statuses, mistakes) and rules
+│   ├── storage.js            Save, load, update, delete, import/export
+│   ├── stats.js              Calculations: R, planned R, P&L, win rate, fill rate, ...
+│   ├── animations.js         All GSAP and Lenis animations
+│   └── app.js                Ties it together: data → calculation → page → animation
+└── styles/global.css         Tailwind, colours (design tokens) and fonts
 ```
 
-**Hoofdregel van deze opzet:** elk bestand heeft één taak.
-`stats.js` weet niets van de pagina, `storage.js` weet niets van animaties.
-Wil je later een echte database? Dan vervang je alleen `storage.js`.
+**Main rule of this setup:** every file has one job.
+`stats.js` knows nothing about the page, `storage.js` knows nothing about animations.
+Want a real database later? Only `storage.js` needs to change.
 
-## Aanpassen
+## Customising
 
-| Wat | Waar |
+| What | Where |
 |---|---|
-| Instrumenten, setups, sessies, fouten | `src/scripts/config.js` |
-| Max. trades per dag (overtrading-waarschuwing) | `MAX_TRADES_PER_DAY` in `config.js` |
-| Kleuren en fonts | `@theme` in `src/styles/global.css` |
-| Snelheid en stijl van animaties | `src/scripts/animations.js` |
+| Instruments, setups, sessions, mistakes, statuses | `src/scripts/config.js` |
+| Max trades per day (overtrading warning) | `MAX_TRADES_PER_DAY` in `config.js` |
+| Currency and number format | `CURRENCY` and `LOCALE` in `config.js` |
+| Colours and fonts | `@theme` in `src/styles/global.css` |
+| Speed and style of animations | `src/scripts/animations.js` |
 
-## Hoe de berekeningen werken
+## How the numbers work
 
-- **R-multiple:** bij een long is dat `(exit − entry) / (entry − stop)`, bij een short `(entry − exit) / (stop − entry)`.
-- **Resultaat (€):** R × je risicobedrag.
-- **Win rate:** winst / (winst + verlies). Break-even trades (onder 0.1R) tellen niet mee.
-- **Profit factor:** totale winst in R / totaal verlies in R.
+- **R-multiple:** long `(exit − entry) / (entry − stop)`, short `(entry − exit) / (stop − entry)`.
+- **Planned R:** same formula with the take profit instead of the exit.
+- **P&L:** R × your risk amount.
+- **Win rate:** wins / (wins + losses). Break-even trades (under 0.1R) are left out.
+- **Profit factor:** total winning R / total losing R.
+- **Overtrading:** days with more filled trades than `MAX_TRADES_PER_DAY`.
 
-## Leerroute door de code (met checkpoints)
+## Learning path through the code (with checkpoints)
 
-1. **`config.js` en `stats.js`.** Lees `calcR` en `calcStats`.
-   *Checkpoint:* je kunt zelf een statistiek toevoegen, bijvoorbeeld "gemiddelde winst in R".
-2. **`StatCard.astro` en `Dashboard.astro`.** Kijk hoe `data-stat` een kaart koppelt aan een getal.
-   *Checkpoint:* je nieuwe statistiek staat als kaart op het dashboard.
-3. **`app.js`.** Volg de flow: `initApp` → `render` → `renderStats` / `renderEquity` / `renderTable`.
-   *Checkpoint:* je kunt uitleggen wat er gebeurt als je op "Trade opslaan" klikt.
-4. **`animations.js`.** Pas de duur of de easing van een animatie aan en kijk wat er verandert.
-   *Checkpoint:* je hebt zelf een nieuwe ScrollTrigger-animatie toegevoegd.
-5. **Uitbreiden.** Ideeën: een trade bewerken, screenshots per trade, statistieken per sessie, een kalender-heatmap.
+1. **`config.js` and `stats.js`.** Read `getStatus`, `calcR` and `calcStats`.
+   *Checkpoint:* add a stat of your own, e.g. "average winning R".
+2. **`StatCard.astro` and `Dashboard.astro`.** See how `data-stat` links a card to a number.
+   *Checkpoint:* your new stat shows up as a card on the dashboard.
+3. **`app.js`.** Follow the flow `initApp` → `render` → `renderStats` / `renderEquity` / `renderTable`, and the `switch` on `data-action` for the row buttons.
+   *Checkpoint:* you can explain what happens when you click **Filled** on a pending trade.
+4. **`animations.js`.** Change the duration or easing of an animation and see what changes.
+   *Checkpoint:* you added a new ScrollTrigger animation yourself.
+5. **Extending.** Ideas: edit a trade, "what would have happened" for unfilled orders, screenshots per trade, stats per session, a calendar heatmap.
 
-## Online zetten
+## Deploying
 
-Push het project naar GitHub en koppel de repo aan Netlify, Vercel of Cloudflare Pages.
-Gebruik als build command `npm run build` en als output-map `dist`.
+Push the project to GitHub and connect the repo to Netlify, Vercel or Cloudflare Pages.
+Build command: `npm run build`, output directory: `dist`.

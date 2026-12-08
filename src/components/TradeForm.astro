@@ -1,17 +1,33 @@
 ---
-// Formulier voor een nieuwe trade. De keuzelijsten komen uit config.js.
-// R en resultaat worden live berekend door app.js (zie #preview-r en #preview-pnl).
-import { INSTRUMENTS, SESSIONS, SETUPS, MISTAKES } from '../scripts/config.js';
+// Form for a new trade. Option lists come from config.js.
+// R and P&L are calculated live by app.js (see #preview-r and #preview-pnl).
+import { INSTRUMENTS, SESSIONS, SETUPS, MISTAKES, STATUSES, FORM_STATUSES } from '../scripts/config.js';
 const today = new Date().toISOString().slice(0, 10);
 ---
 
-<section id="nieuw" class="mx-auto max-w-6xl px-5 py-16">
-  <h2 class="reveal mb-8 text-3xl font-semibold tracking-tight">Nieuwe trade</h2>
+<section id="new" class="mx-auto max-w-6xl px-5 py-16">
+  <h2 class="reveal mb-8 text-3xl font-semibold tracking-tight">New trade</h2>
 
-  <form id="trade-form" class="reveal grid gap-6 rounded-xl border border-line bg-panel p-6 lg:grid-cols-3">
+  <form id="trade-form" class="reveal grid gap-6 rounded-xl border border-line bg-panel p-6 lg:grid-cols-3" novalidate>
     <div class="grid gap-4 sm:grid-cols-2 lg:col-span-2">
+      <!-- Status: decides which fields are required -->
+      <fieldset class="sm:col-span-2">
+        <span class="label">Status</span>
+        <div class="grid grid-cols-3 gap-2">
+          {FORM_STATUSES.map((key) => (
+            <label class="cursor-pointer" title={STATUSES[key].hint}>
+              <input type="radio" name="status" value={key} class="peer sr-only" checked={key === 'closed'} />
+              <span class="block rounded-lg border border-line py-2 text-center text-sm transition peer-checked:border-accent peer-checked:bg-accent/10 peer-checked:text-accent">
+                {STATUSES[key].label}
+              </span>
+            </label>
+          ))}
+        </div>
+        <p id="status-hint" class="mt-2 text-xs text-muted">{STATUSES.closed.hint}</p>
+      </fieldset>
+
       <label>
-        <span class="label">Datum</span>
+        <span class="label">Date</span>
         <input class="field" type="date" name="date" value={today} required />
       </label>
       <label>
@@ -22,7 +38,7 @@ const today = new Date().toISOString().slice(0, 10);
       </label>
 
       <fieldset>
-        <span class="label">Richting</span>
+        <span class="label">Direction</span>
         <div class="grid grid-cols-2 gap-2">
           <label class="cursor-pointer">
             <input type="radio" name="direction" value="long" class="peer sr-only" checked />
@@ -35,7 +51,7 @@ const today = new Date().toISOString().slice(0, 10);
         </div>
       </fieldset>
       <label>
-        <span class="label">Sessie</span>
+        <span class="label">Session</span>
         <select class="field" name="session">
           {SESSIONS.map((s) => <option>{s}</option>)}
         </select>
@@ -48,7 +64,7 @@ const today = new Date().toISOString().slice(0, 10);
         </select>
       </label>
       <label>
-        <span class="label">Risico (€)</span>
+        <span class="label">Risk (€)</span>
         <input class="field num" type="number" name="risk" step="any" min="0" value="50" required />
       </label>
 
@@ -60,21 +76,25 @@ const today = new Date().toISOString().slice(0, 10);
         <span class="label">Stop loss</span>
         <input class="field num" type="number" name="stop" step="any" required />
       </label>
-      <label class="sm:col-span-2">
-        <span class="label">Exit</span>
-        <input class="field num" type="number" name="exit" step="any" required />
+      <label>
+        <span class="label">Take profit</span>
+        <input class="field num" type="number" name="target" step="any" />
+      </label>
+      <label id="exit-field">
+        <span class="label">Exit <span id="exit-optional" class="normal-case tracking-normal">(only for closed trades)</span></span>
+        <input class="field num" type="number" name="exit" step="any" />
       </label>
 
       <label class="sm:col-span-2">
-        <span class="label">Notities</span>
-        <textarea class="field min-h-24" name="notes" placeholder="Waarom nam je deze trade? Wat zag je?"></textarea>
+        <span class="label">Notes</span>
+        <textarea class="field min-h-24" name="notes" placeholder="Why did you take this trade? What did you see?"></textarea>
       </label>
     </div>
 
     <div class="flex flex-col gap-5">
-      <!-- Live berekening -->
+      <!-- Live calculation -->
       <div id="preview" class="rounded-lg border border-line bg-ink p-4">
-        <p class="label">Resultaat</p>
+        <p class="label" id="preview-label">Result</p>
         <div class="flex items-baseline gap-3">
           <p id="preview-r" class="num text-3xl font-semibold">0.00R</p>
           <p id="preview-pnl" class="num text-sm text-muted">€0.00</p>
@@ -83,11 +103,11 @@ const today = new Date().toISOString().slice(0, 10);
 
       <label class="flex cursor-pointer items-center gap-3 rounded-lg border border-line p-3">
         <input type="checkbox" name="followedPlan" class="h-4 w-4 accent-[var(--color-accent)]" checked />
-        <span class="text-sm">Volgens mijn plan uitgevoerd</span>
+        <span class="text-sm">Executed according to my plan</span>
       </label>
 
       <fieldset>
-        <span class="label">Fouten</span>
+        <span class="label">Mistakes</span>
         <div class="flex flex-wrap gap-2">
           {MISTAKES.map((m) => (
             <label class="cursor-pointer">
@@ -98,8 +118,10 @@ const today = new Date().toISOString().slice(0, 10);
         </div>
       </fieldset>
 
+      <p id="form-error" class="hidden rounded-lg border border-loss/50 bg-loss/10 p-3 text-sm text-loss" role="alert"></p>
+
       <button type="submit" class="mt-auto rounded-lg bg-paper py-3 text-sm font-semibold text-ink transition hover:bg-accent">
-        Trade opslaan
+        Save trade
       </button>
     </div>
   </form>
