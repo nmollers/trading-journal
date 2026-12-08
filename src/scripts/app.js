@@ -4,7 +4,7 @@ import { isConfigured } from './supabase.js';
 import { getUser, signIn, signOut, onAuthChange } from './auth.js';
 import { calcR, calcPlannedR, calcPnl, calcStats, equitySeries, outcome, sortByDate, getStatus, isClosed } from './stats.js';
 import { CURRENCY, LOCALE, STATUSES } from './config.js';
-import { introAnimation, scrollReveals, countUp, drawLine, staggerRows, pulse, removeRow } from './animations.js';
+import { introAnimation, scrollReveals, countUp, drawLine, staggerRows, pulse, removeRow, scrollToEl } from './animations.js';
 
 // ---------- Formatting helpers ----------
 const money = (v) => new Intl.NumberFormat(LOCALE, { style: 'currency', currency: CURRENCY }).format(v);
@@ -100,7 +100,8 @@ const btn = 'rounded-md border border-line px-2.5 py-1 text-xs transition';
 // Which buttons a row gets depends on its status
 function actionsHtml(t) {
   const id = escape(t.id);
-  const del = `<button class="${btn} border-transparent text-muted hover:text-loss" data-action="delete" data-id="${id}">Delete</button>`;
+  const edit = `<button class="${btn} hover:border-muted" data-action="edit" data-id="${id}">Edit</button>`;
+  const del = `${edit}<button class="${btn} border-transparent text-muted hover:text-loss" data-action="delete" data-id="${id}">Delete</button>`;
   switch (getStatus(t)) {
     case 'pending':
       return `
@@ -242,6 +243,77 @@ function updatePreview(form) {
   $('#preview-pnl').textContent = money(pnl);
 }
 
+// ---------- Edit mode: the same form is used to change a logged trade ----------
+let editingId = null;
+
+function submitLabel() {
+  return editingId ? 'Update trade' : 'Save trade';
+}
+
+function setEditMode(id) {
+  editingId = id;
+  const editing = id !== null;
+  $('#form-title').textContent = editing ? 'Edit trade' : 'New trade';
+  $('#edit-banner').classList.toggle('hidden', !editing);
+  $('#btn-cancel-edit').classList.toggle('hidden', !editing);
+  $('#trade-form button[type="submit"]').textContent = submitLabel();
+  document.querySelectorAll('[data-edit-only]').forEach((el) => el.classList.toggle('hidden', !editing));
+  $('#status-options').classList.toggle('grid-cols-3', !editing);
+  $('#status-options').classList.toggle('grid-cols-4', editing);
+}
+
+// Make sure a <select> can show a value that is no longer in the option list
+function setSelect(select, value) {
+  if (value && ![...select.options].some((o) => o.value === value)) select.add(new Option(value, value));
+  select.value = value ?? '';
+}
+
+function fillForm(form, t) {
+  const el = form.elements;
+  form.querySelector(`input[name="status"][value="${CSS.escape(getStatus(t))}"]`).checked = true;
+  form.querySelector(`input[name="direction"][value="${t.direction === 'short' ? 'short' : 'long'}"]`).checked = true;
+  el.date.value = t.date ?? '';
+  setSelect(el.instrument, t.instrument);
+  setSelect(el.session, t.session);
+  setSelect(el.setup, t.setup);
+  el.risk.value = t.risk ?? '';
+  el.entry.value = t.entry ?? '';
+  el.stop.value = t.stop ?? '';
+  el.target.value = t.target ?? '';
+  el.followedPlan.checked = !!t.followedPlan;
+  el.notes.value = t.notes ?? '';
+  form.querySelectorAll('input[name="mistakes"]').forEach((c) => (c.checked = (t.mistakes || []).includes(c.value)));
+  updateStatusUi(form); // clears exit when not closed, so set it afterwards
+  el.exit.value = t.exit ?? '';
+  updatePreview(form);
+}
+
+function clearPrices(form) {
+  ['entry', 'stop', 'target', 'exit', 'notes'].forEach((n) => (form.elements[n].value = ''));
+  form.querySelectorAll('input[name="mistakes"]').forEach((c) => (c.checked = false));
+}
+
+function startEdit(form, id) {
+  const t = trades.find((x) => x.id === id);
+  if (!t) return;
+  setEditMode(id);
+  showError(null);
+  fillForm(form, t);
+  scrollToEl('#new');
+  pulse(form);
+}
+
+function cancelEdit(form) {
+  setEditMode(null);
+  showError(null);
+  // Back to a fresh "new trade": closed status, today's date
+  form.querySelector('input[name="status"][value="closed"]').checked = true;
+  form.elements.date.value = new Date().toISOString().slice(0, 10);
+  form.elements.followedPlan.checked = true;
+  clearPrices(form);
+  updateStatusUi(form);
+  updatePreview(form);
+}
 
 // ---------- Toast (short message at the bottom) ----------
 let toastTimer;
@@ -345,6 +417,7 @@ function bindApp() {
   form.addEventListener('change', (e) => {
     if (e.target.name === 'status') updateStatusUi(form);
   });
+  $('#btn-cancel-edit').addEventListener('click', () => cancelEdit(form));
   form.addEventListener('input', () => {
     showError(null);
     updatePreview(form);
@@ -359,18 +432,27 @@ function bindApp() {
     button.disabled = true;
     button.textContent = 'Saving…';
     try {
-      trades = await addTrade(trade);
-      render(trades);
-      pulse(form);
-      // Clear prices, keep the rest (date, instrument, setup) for the next trade
-      ['entry', 'stop', 'target', 'exit', 'notes'].forEach((n) => (form.elements[n].value = ''));
-      form.querySelectorAll('input[name="mistakes"]').forEach((c) => (c.checked = false));
-      updatePreview(form);
+      if (editingId) {
+        const id = editingId;
+        trades = await updateTrade(id, trade);
+        cancelEdit(form);
+        render(trades);
+        scrollToEl('#trades');
+        pulse(document.querySelector(`[data-row="${CSS.escape(id)}"]`));
+        toast('Trade updated.', 'success');
+      } else {
+        trades = await addTrade(trade);
+        render(trades);
+        pulse(form);
+        // Clear prices, keep the rest (date, instrument, setup) for the next trade
+        clearPrices(form);
+        updatePreview(form);
+      }
     } catch (err) {
       showError(`Could not save: ${err.message}`);
     } finally {
       button.disabled = false;
-      button.textContent = 'Save trade';
+      button.textContent = submitLabel();
     }
   });
 
@@ -384,6 +466,8 @@ function bindApp() {
     const button = e.target.closest('[data-action]');
     if (!button || button.disabled) return;
     const { action, id } = button.dataset;
+
+    if (action === 'edit') return startEdit(form, id);
 
     // Delete needs a second click within 3 seconds, so you don't lose a trade by accident
     if (action === 'delete' && button.dataset.confirm !== 'yes') {
@@ -425,6 +509,7 @@ function bindApp() {
         }
         case 'delete': {
           trades = await deleteTrade(id);
+          if (editingId === id) cancelEdit(form);
           removeRow(button.closest('tr'), () => render(trades, { animate: false }));
           break;
         }
