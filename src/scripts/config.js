@@ -1,6 +1,6 @@
 // All option lists in one place. Feel free to add instruments, setups or mistakes.
 
-export const INSTRUMENTS = ['XAUUSD', 'EURUSD', 'GBPUSD', 'MNQ', 'NQ', 'ES'];
+export const INSTRUMENTS = ['EURUSD', 'GBPUSD', 'GBPJPY', 'USDCHF','USDCAD', 'NZDUSD', 'AUDUSD', 'USDJPY', 'USDCAD', 'XAUUSD'];
 
 export const SESSIONS = ['Asia', 'London', 'New York', 'Late NY'];
 
