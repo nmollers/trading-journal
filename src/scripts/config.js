@@ -1,6 +1,6 @@
 // Alle keuzelijsten op één plek. Voeg hier gerust instrumenten, setups of fouten toe.
 
-export const INSTRUMENTS = ['XAUUSD', 'EURUSD', 'GBPUSD', 'MNQ', 'NQ', 'ES'];
+export const INSTRUMENTS = ['EURUSD', 'GBPUSD', 'GBPJPY', 'USDCHF','USDCAD', 'NZDUSD', 'AUDUSD', 'USDJPY', 'USDCAD', 'XAUUSD'];
 
 export const SESSIONS = ['Asia', 'London', 'New York', 'Late NY'];
 
