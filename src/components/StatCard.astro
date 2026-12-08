@@ -1,0 +1,15 @@
+---
+// Eén statistiek-kaart. Het getal wordt door app.js ingevuld via data-stat.
+interface Props {
+  label: string;
+  stat: string;   // sleutel uit calcStats(), bv. "winRate"
+  hint?: string;
+}
+const { label, stat, hint } = Astro.props;
+---
+
+<div class="rounded-xl border border-line bg-panel p-5">
+  <p class="label">{label}</p>
+  <p class="num mt-2 text-3xl font-semibold" data-stat={stat}>–</p>
+  {hint && <p class="mt-1 text-xs text-muted">{hint}</p>}
+</div>

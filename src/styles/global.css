@@ -1,0 +1,61 @@
+@import "tailwindcss";
+@import "@fontsource-variable/space-grotesk";
+@import "@fontsource/jetbrains-mono/400.css";
+@import "@fontsource/jetbrains-mono/600.css";
+
+/* Design tokens: pas hier kleuren en fonts aan, Tailwind maakt er classes van (bg-ink, text-win, font-mono, ...) */
+@theme {
+  --font-sans: "Space Grotesk Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, monospace;
+
+  --color-ink: #0b0d10;        /* achtergrond */
+  --color-panel: #12161b;      /* kaarten */
+  --color-line: #222a33;       /* randen */
+  --color-muted: #7d8a99;      /* secundaire tekst */
+  --color-paper: #e8edf2;      /* hoofdtekst */
+  --color-win: #3ddc97;        /* winst */
+  --color-loss: #ff5d73;       /* verlies */
+  --color-accent: #f5c542;     /* accent (goud, voor XAUUSD) */
+}
+
+/* Lenis smooth scroll: verplichte basis-CSS */
+html.lenis, html.lenis body { height: auto; }
+.lenis:not(.lenis-autoToggle).lenis-stopped { overflow: clip; }
+.lenis.lenis-smooth [data-lenis-prevent] { overscroll-behavior: contain; }
+
+body {
+  background-color: var(--color-ink);
+  color: var(--color-paper);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Getallen altijd even breed, zodat kolommen netjes uitlijnen */
+.num { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+
+/* Formuliervelden: één stijl voor alle inputs */
+.field {
+  width: 100%;
+  background: var(--color-ink);
+  border: 1px solid var(--color-line);
+  border-radius: 0.5rem;
+  padding: 0.55rem 0.75rem;
+  color: var(--color-paper);
+  font-size: 0.9rem;
+  transition: border-color 0.2s;
+}
+.field:focus { outline: none; border-color: var(--color-accent); }
+.label { display: block; font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.08em; color: var(--color-muted); margin-bottom: 0.35rem; }
+
+/* Subtiel raster op de achtergrond van de hero */
+.grid-bg {
+  background-image:
+    linear-gradient(var(--color-line) 1px, transparent 1px),
+    linear-gradient(90deg, var(--color-line) 1px, transparent 1px);
+  background-size: 48px 48px;
+  mask-image: radial-gradient(ellipse at 30% 40%, black 10%, transparent 70%);
+}
+
+/* Elementen die GSAP inanimeert starten onzichtbaar; zonder JS of met reduced motion worden ze zichtbaar gemaakt */
+.reveal { opacity: 0; }
+@media (prefers-reduced-motion: reduce) { .reveal { opacity: 1; } }

@@ -1,0 +1,106 @@
+---
+// Formulier voor een nieuwe trade. De keuzelijsten komen uit config.js.
+// R en resultaat worden live berekend door app.js (zie #preview-r en #preview-pnl).
+import { INSTRUMENTS, SESSIONS, SETUPS, MISTAKES } from '../scripts/config.js';
+const today = new Date().toISOString().slice(0, 10);
+---
+
+<section id="nieuw" class="mx-auto max-w-6xl px-5 py-16">
+  <h2 class="reveal mb-8 text-3xl font-semibold tracking-tight">Nieuwe trade</h2>
+
+  <form id="trade-form" class="reveal grid gap-6 rounded-xl border border-line bg-panel p-6 lg:grid-cols-3">
+    <div class="grid gap-4 sm:grid-cols-2 lg:col-span-2">
+      <label>
+        <span class="label">Datum</span>
+        <input class="field" type="date" name="date" value={today} required />
+      </label>
+      <label>
+        <span class="label">Instrument</span>
+        <select class="field" name="instrument">
+          {INSTRUMENTS.map((i) => <option>{i}</option>)}
+        </select>
+      </label>
+
+      <fieldset>
+        <span class="label">Richting</span>
+        <div class="grid grid-cols-2 gap-2">
+          <label class="cursor-pointer">
+            <input type="radio" name="direction" value="long" class="peer sr-only" checked />
+            <span class="block rounded-lg border border-line py-2 text-center text-sm transition peer-checked:border-win peer-checked:bg-win/10 peer-checked:text-win">Long</span>
+          </label>
+          <label class="cursor-pointer">
+            <input type="radio" name="direction" value="short" class="peer sr-only" />
+            <span class="block rounded-lg border border-line py-2 text-center text-sm transition peer-checked:border-loss peer-checked:bg-loss/10 peer-checked:text-loss">Short</span>
+          </label>
+        </div>
+      </fieldset>
+      <label>
+        <span class="label">Sessie</span>
+        <select class="field" name="session">
+          {SESSIONS.map((s) => <option>{s}</option>)}
+        </select>
+      </label>
+
+      <label>
+        <span class="label">Setup</span>
+        <select class="field" name="setup">
+          {SETUPS.map((s) => <option>{s}</option>)}
+        </select>
+      </label>
+      <label>
+        <span class="label">Risico (€)</span>
+        <input class="field num" type="number" name="risk" step="any" min="0" value="50" required />
+      </label>
+
+      <label>
+        <span class="label">Entry</span>
+        <input class="field num" type="number" name="entry" step="any" required />
+      </label>
+      <label>
+        <span class="label">Stop loss</span>
+        <input class="field num" type="number" name="stop" step="any" required />
+      </label>
+      <label class="sm:col-span-2">
+        <span class="label">Exit</span>
+        <input class="field num" type="number" name="exit" step="any" required />
+      </label>
+
+      <label class="sm:col-span-2">
+        <span class="label">Notities</span>
+        <textarea class="field min-h-24" name="notes" placeholder="Waarom nam je deze trade? Wat zag je?"></textarea>
+      </label>
+    </div>
+
+    <div class="flex flex-col gap-5">
+      <!-- Live berekening -->
+      <div id="preview" class="rounded-lg border border-line bg-ink p-4">
+        <p class="label">Resultaat</p>
+        <div class="flex items-baseline gap-3">
+          <p id="preview-r" class="num text-3xl font-semibold">0.00R</p>
+          <p id="preview-pnl" class="num text-sm text-muted">€0.00</p>
+        </div>
+      </div>
+
+      <label class="flex cursor-pointer items-center gap-3 rounded-lg border border-line p-3">
+        <input type="checkbox" name="followedPlan" class="h-4 w-4 accent-[var(--color-accent)]" checked />
+        <span class="text-sm">Volgens mijn plan uitgevoerd</span>
+      </label>
+
+      <fieldset>
+        <span class="label">Fouten</span>
+        <div class="flex flex-wrap gap-2">
+          {MISTAKES.map((m) => (
+            <label class="cursor-pointer">
+              <input type="checkbox" name="mistakes" value={m} class="peer sr-only" />
+              <span class="block rounded-full border border-line px-3 py-1 text-xs text-muted transition peer-checked:border-loss peer-checked:text-loss">{m}</span>
+            </label>
+          ))}
+        </div>
+      </fieldset>
+
+      <button type="submit" class="mt-auto rounded-lg bg-paper py-3 text-sm font-semibold text-ink transition hover:bg-accent">
+        Trade opslaan
+      </button>
+    </div>
+  </form>
+</section>

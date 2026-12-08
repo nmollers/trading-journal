@@ -1,0 +1,62 @@
+---
+// Dashboard: statistieken, equity curve en inzichten.
+import StatCard from './StatCard.astro';
+import { MAX_TRADES_PER_DAY } from '../scripts/config.js';
+---
+
+<section id="dashboard" class="mx-auto max-w-6xl px-5 py-16">
+  <div class="reveal mb-8 flex items-end justify-between gap-4">
+    <h2 class="text-3xl font-semibold tracking-tight">Dashboard</h2>
+    <p class="num text-sm text-muted"><span data-stat="count">0</span> trades</p>
+  </div>
+
+  <div class="reveal grid grid-cols-2 gap-4 md:grid-cols-4">
+    <StatCard label="Win rate" stat="winRate" hint="Zonder break-even" />
+    <StatCard label="Totaal R" stat="totalR" />
+    <StatCard label="Resultaat" stat="pnl" />
+    <StatCard label="Profit factor" stat="profitFactor" hint="Winst R / verlies R" />
+  </div>
+
+  <div class="mt-4 grid gap-4 lg:grid-cols-3">
+    <!-- Equity curve -->
+    <div class="reveal flex flex-col rounded-xl border border-line bg-panel p-5 lg:col-span-2">
+      <div class="flex items-center justify-between">
+        <p class="label">Equity curve (R)</p>
+        <p class="num text-xs text-muted">Gem. <span data-stat="avgR">0</span> per trade</p>
+      </div>
+      <svg id="equity" viewBox="0 0 600 220" class="mt-3 h-56 w-full lg:h-auto lg:min-h-56 lg:flex-1" preserveAspectRatio="none">
+        <line id="equity-zero" x1="0" x2="600" stroke="var(--color-line)" stroke-dasharray="4 6" />
+        <path id="equity-fill" fill="url(#equity-gradient)" />
+        <path id="equity-line" fill="none" stroke="var(--color-win)" stroke-width="2.5" stroke-linejoin="round" vector-effect="non-scaling-stroke" />
+        <defs>
+          <linearGradient id="equity-gradient" x1="0" x2="0" y1="0" y2="1">
+            <stop offset="0%" stop-color="var(--color-win)" stop-opacity="0.25" />
+            <stop offset="100%" stop-color="var(--color-win)" stop-opacity="0" />
+          </linearGradient>
+        </defs>
+      </svg>
+      <p id="equity-empty" class="hidden py-16 text-center text-sm text-muted">Nog geen trades om te tonen.</p>
+    </div>
+
+    <!-- Inzichten -->
+    <div class="reveal flex flex-col gap-4">
+      <div class="rounded-xl border border-line bg-panel p-5">
+        <p class="label">Volgens plan</p>
+        <p class="num mt-2 text-3xl font-semibold" data-stat="planRate">–</p>
+        <div class="mt-3 h-1.5 overflow-hidden rounded-full bg-ink">
+          <div id="plan-bar" class="h-full w-0 rounded-full bg-accent"></div>
+        </div>
+      </div>
+      <div class="rounded-xl border border-line bg-panel p-5">
+        <p class="label">Beste setup</p>
+        <p class="mt-2 font-semibold" data-insight="bestSetup">–</p>
+        <p class="label mt-4">Grootste fout</p>
+        <p class="mt-2 font-semibold text-loss" data-insight="topMistake">–</p>
+      </div>
+      <div id="overtrade-card" class="rounded-xl border border-line bg-panel p-5">
+        <p class="label">Dagen boven {MAX_TRADES_PER_DAY} trades</p>
+        <p class="num mt-2 text-3xl font-semibold" data-stat="overtradeDays">–</p>
+      </div>
+    </div>
+  </div>
+</section>

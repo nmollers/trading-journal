@@ -1,0 +1,26 @@
+---
+// Navigatiebalk bovenaan, blijft zichtbaar tijdens scrollen.
+const links = [
+  { href: '#dashboard', label: 'Dashboard' },
+  { href: '#nieuw', label: 'Nieuwe trade' },
+  { href: '#trades', label: 'Trades' },
+];
+---
+
+<header class="sticky top-0 z-40 border-b border-line/60 bg-ink/80 backdrop-blur">
+  <nav class="mx-auto flex max-w-6xl items-center justify-between px-5 py-4">
+    <a href="#top" class="flex items-center gap-2 font-semibold tracking-tight">
+      <img src="/favicon.svg" alt="" class="h-6 w-6" />
+      <span>Journal</span>
+    </a>
+    <ul class="flex gap-1 text-sm">
+      {links.map((l) => (
+        <li>
+          <a href={l.href} class="rounded-md px-3 py-1.5 text-muted transition hover:bg-panel hover:text-paper">
+            {l.label}
+          </a>
+        </li>
+      ))}
+    </ul>
+  </nav>
+</header>

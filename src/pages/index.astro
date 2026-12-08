@@ -1,0 +1,27 @@
+---
+// De homepage zet alle componenten onder elkaar. De logica zit in src/scripts/app.js.
+import Layout from '../layouts/Layout.astro';
+import Nav from '../components/Nav.astro';
+import Hero from '../components/Hero.astro';
+import Dashboard from '../components/Dashboard.astro';
+import TradeForm from '../components/TradeForm.astro';
+import TradeTable from '../components/TradeTable.astro';
+---
+
+<Layout title="Trading Journal">
+  <Nav />
+  <main>
+    <Hero />
+    <Dashboard />
+    <TradeForm />
+    <TradeTable />
+  </main>
+  <footer class="mx-auto max-w-6xl px-5 py-12 text-xs text-muted">
+    Je trades worden lokaal in je browser opgeslagen. Exporteer regelmatig een back-up.
+  </footer>
+</Layout>
+
+<script>
+  import { initApp } from '../scripts/app.js';
+  initApp();
+</script>
