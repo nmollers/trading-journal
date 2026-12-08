@@ -2,20 +2,27 @@
 // Form for a new trade. Option lists come from config.js.
 // R and P&L are calculated live by app.js (see #preview-r and #preview-pnl).
 import { INSTRUMENTS, SESSIONS, SETUPS, MISTAKES, STATUSES, FORM_STATUSES } from '../scripts/config.js';
+// "Unfilled" is only shown while editing a trade
+const formStatuses = [...FORM_STATUSES, ...Object.keys(STATUSES).filter((k) => !FORM_STATUSES.includes(k))];
 const today = new Date().toISOString().slice(0, 10);
 ---
 
 <section id="new" class="mx-auto max-w-6xl px-5 py-16">
-  <h2 class="reveal mb-8 text-3xl font-semibold tracking-tight">New trade</h2>
+  <div class="reveal mb-8 flex flex-wrap items-center justify-between gap-4">
+    <h2 id="form-title" class="text-3xl font-semibold tracking-tight">New trade</h2>
+    <p id="edit-banner" class="hidden rounded-lg border border-accent/50 bg-accent/10 px-3 py-2 text-sm text-accent">
+      Editing a logged trade. Save to update it, or cancel.
+    </p>
+  </div>
 
   <form id="trade-form" class="reveal grid gap-6 rounded-xl border border-line bg-panel p-6 lg:grid-cols-3" novalidate>
     <div class="grid gap-4 sm:grid-cols-2 lg:col-span-2">
       <!-- Status: decides which fields are required -->
       <fieldset class="sm:col-span-2">
         <span class="label">Status</span>
-        <div class="grid grid-cols-3 gap-2">
-          {FORM_STATUSES.map((key) => (
-            <label class="cursor-pointer" title={STATUSES[key].hint}>
+        <div id="status-options" class="grid grid-cols-3 gap-2">
+          {formStatuses.map((key) => (
+            <label class:list={['cursor-pointer', { hidden: !FORM_STATUSES.includes(key) }]} data-edit-only={!FORM_STATUSES.includes(key) ? '' : undefined} title={STATUSES[key].hint}>
               <input type="radio" name="status" value={key} class="peer sr-only" checked={key === 'closed'} />
               <span class="block rounded-lg border border-line py-2 text-center text-sm transition peer-checked:border-accent peer-checked:bg-accent/10 peer-checked:text-accent">
                 {STATUSES[key].label}
@@ -120,9 +127,14 @@ const today = new Date().toISOString().slice(0, 10);
 
       <p id="form-error" class="hidden rounded-lg border border-loss/50 bg-loss/10 p-3 text-sm text-loss" role="alert"></p>
 
-      <button type="submit" class="mt-auto rounded-lg bg-paper py-3 text-sm font-semibold text-ink transition hover:bg-accent">
-        Save trade
-      </button>
+      <div class="mt-auto flex gap-2">
+        <button type="button" id="btn-cancel-edit" class="hidden flex-1 rounded-lg border border-line py-3 text-sm transition hover:border-muted">
+          Cancel
+        </button>
+        <button type="submit" class="flex-[2] rounded-lg bg-paper py-3 text-sm font-semibold text-ink transition hover:bg-accent">
+          Save trade
+        </button>
+      </div>
     </div>
   </form>
 </section>

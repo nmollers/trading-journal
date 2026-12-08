@@ -7,11 +7,18 @@ import Lenis from 'lenis';
 gsap.registerPlugin(ScrollTrigger, SplitText);
 
 const reduceMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+let lenis = null;
+
+// Scroll to an element (smooth when Lenis is running)
+export function scrollToEl(target) {
+  if (lenis) lenis.scrollTo(target, { offset: -24 });
+  else document.querySelector(target)?.scrollIntoView();
+}
 
 // 1. Smooth scroll, hooked into the GSAP ticker so ScrollTrigger stays in sync
 export function initSmoothScroll() {
   if (reduceMotion()) return;
-  const lenis = new Lenis({ lerp: 0.1 });
+  lenis = new Lenis({ lerp: 0.1 });
   lenis.on('scroll', ScrollTrigger.update);
   gsap.ticker.add((time) => lenis.raf(time * 1000));
   gsap.ticker.lagSmoothing(0);
